@@ -1,0 +1,460 @@
+/* ==========================================================================
+   Estilos Móvil-First - Simulador Académico de Pago Móvil (PWA iOS)
+   Cero dependencias externas | Modo oscuro puro (#000000)
+   ========================================================================== */
+
+/* Fuente exacta del comprobante base (Montserrat Variable local para 100% offline) */
+@font-face {
+  font-family: "Montserrat";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: block;
+  src: url("./fonts/montserrat-latin.woff2") format("woff2");
+}
+
+:root {
+  --bg-puro: #000000;
+  --bg-recuadro: #121214;
+  --bg-recuadro-activo: #18181b;
+  --borde-sutil: #262629;
+  --borde-foco: #52525b;
+  --texto-primario: #f4f4f5;
+  --texto-secundario: #a1a1aa;
+  --texto-tenue: #71717a;
+  --verde-acento: #22c55e;
+  --rojo-error: #ef4444;
+  --rojo-error-bg: rgba(239, 68, 68, 0.12);
+  --btn-blanco: #ffffff;
+  --btn-texto-oscuro: #09090b;
+  --fuente-sistema: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html {
+  background-color: var(--bg-puro);
+  color: var(--texto-primario);
+  font-family: var(--fuente-sistema);
+  font-size: 16px;
+  line-height: 1.45;
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: none;
+}
+
+body {
+  min-height: 100vh;
+  min-height: 100dvh;
+  background-color: var(--bg-puro);
+  color: var(--texto-primario);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Utilidad de ocultamiento accesible */
+.oculto {
+  display: none !important;
+}
+
+/* Contenedor principal centrado (móvil nativo y vista limpia en escritorio) */
+.app-contenedor {
+  width: 100%;
+  max-width: 430px;
+  min-height: 100vh;
+  min-height: 100dvh;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ==========================================================================
+   PANTALLA 1: FORMULARIO DE PAGO MÓVIL
+   ========================================================================== */
+
+#vista-formulario {
+  padding-top: calc(16px + env(safe-area-inset-top, 0px));
+  padding-right: calc(18px + env(safe-area-inset-right, 0px));
+  padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+  padding-left: calc(18px + env(safe-area-inset-left, 0px));
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.cabecera {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--borde-sutil);
+}
+
+.titulo {
+  font-size: 1.375rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: #ffffff;
+}
+
+.subtitulo {
+  font-size: 0.8125rem;
+  color: var(--texto-secundario);
+  margin-top: 2px;
+}
+
+/* Indicador discreto del Service Worker / Modo Offline */
+.estado-offline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  background-color: var(--bg-recuadro);
+  border: 1px solid var(--borde-sutil);
+  border-radius: 999px;
+  font-size: 0.75rem;
+  color: var(--texto-secundario);
+  white-space: nowrap;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.punto-estado {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background-color: var(--texto-tenue);
+  transition: background-color 200ms ease, box-shadow 200ms ease;
+}
+
+.estado-offline.listo {
+  color: #d4d4d8;
+}
+
+.estado-offline.listo .punto-estado {
+  background-color: var(--verde-acento);
+  box-shadow: 0 0 8px rgba(34, 197, 94, 0.55);
+}
+
+/* Estructura del formulario */
+.formulario {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.grupo-campo {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.etiqueta {
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--texto-secundario);
+  letter-spacing: 0.01em;
+}
+
+.fila-compuesta {
+  display: flex;
+  gap: 10px;
+  align-items: stretch;
+}
+
+/* Controles base (16px mínimo obligatorio para evitar auto-zoom en iOS Safari) */
+.control {
+  width: 100%;
+  height: 48px;
+  background-color: var(--bg-recuadro);
+  border: 1px solid var(--borde-sutil);
+  border-radius: 12px;
+  color: var(--texto-primario);
+  font-family: var(--fuente-sistema);
+  font-size: 1rem; /* 16px exactos */
+  font-variant-numeric: tabular-nums;
+  outline: none;
+  transition: border-color 150ms ease, background-color 150ms ease, box-shadow 150ms ease;
+}
+
+.control-input {
+  padding: 0 14px;
+}
+
+.control-input::placeholder {
+  color: var(--texto-tenue);
+}
+
+.control:focus {
+  border-color: var(--borde-foco);
+  background-color: var(--bg-recuadro-activo);
+}
+
+/* Estado de error estricto para validación de monto y campos */
+.control.input-error,
+.control.input-error:focus {
+  border-color: var(--rojo-error);
+  box-shadow: 0 0 0 3px var(--rojo-error-bg);
+}
+
+/* Selectores nativos con flecha SVG local embebida */
+.envoltorio-select {
+  position: relative;
+  width: 100%;
+}
+
+.envoltorio-prefijo {
+  width: 74px;
+  flex-shrink: 0;
+}
+
+.envoltorio-operadora {
+  width: 96px;
+  flex-shrink: 0;
+}
+
+.control-select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding: 0 34px 0 14px;
+  cursor: pointer;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23a1a1aa' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 11px center;
+  background-size: 14px 14px;
+}
+
+/* Campo de monto con prefijo Bs. integrado */
+.envoltorio-monto {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.prefijo-moneda {
+  position: absolute;
+  left: 14px;
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--texto-secundario);
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.control-monto {
+  padding-left: 46px;
+  font-weight: 600;
+  font-size: 1.0625rem;
+}
+
+.ayuda-campo {
+  font-size: 0.75rem;
+  color: var(--texto-tenue);
+}
+
+/* Alerta roja de seguridad por límite superado o monto inválido */
+.alerta-error {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background-color: var(--rojo-error-bg);
+  border: 1px solid rgba(239, 68, 68, 0.45);
+  color: #fca5a5;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  line-height: 1.35;
+}
+
+/* Resumen en tiempo real debajo del monto */
+.resumen-monto {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  background-color: var(--bg-recuadro);
+  border: 1px solid var(--borde-sutil);
+  border-radius: 10px;
+  font-size: 0.8125rem;
+  color: var(--texto-secundario);
+  font-variant-numeric: tabular-nums;
+}
+
+.resumen-monto strong {
+  color: var(--texto-primario);
+  font-weight: 600;
+}
+
+.separador-resumen {
+  color: var(--borde-foco);
+}
+
+/* Botones e interacciones táctiles nativas */
+button {
+  font-family: var(--fuente-sistema);
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.btn-primario {
+  margin-top: 6px;
+  width: 100%;
+  height: 50px;
+  border: none;
+  border-radius: 12px;
+  background-color: var(--btn-blanco);
+  color: var(--btn-texto-oscuro);
+  font-size: 1rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  cursor: pointer;
+  transition: transform 120ms ease-out, opacity 150ms ease, background-color 150ms ease;
+}
+
+.btn-primario:active:not(:disabled) {
+  transform: scale(0.98);
+  opacity: 0.9;
+}
+
+.btn-primario:disabled {
+  background-color: #1f1f23;
+  color: #52525b;
+  border: 1px solid var(--borde-sutil);
+  cursor: not-allowed;
+}
+
+/* ==========================================================================
+   PANTALLA 2: COMPROBANTE GENERADO Y BARRA DE ACCIONES
+   ========================================================================== */
+
+.vista-comprobante {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  min-height: 100dvh;
+  background-color: #1c1c26; /* Armoniza con el borde superior recortado del comprobante */
+}
+
+.barra-acciones {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: calc(10px + env(safe-area-inset-top, 0px));
+  padding-right: calc(14px + env(safe-area-inset-right, 0px));
+  padding-bottom: 10px;
+  padding-left: calc(14px + env(safe-area-inset-left, 0px));
+  background-color: rgba(0, 0, 0, 0.92);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--borde-sutil);
+}
+
+.btn-accion {
+  height: 38px;
+  padding: 0 14px;
+  border-radius: 10px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 120ms ease-out, opacity 150ms ease, background-color 150ms ease;
+}
+
+.btn-accion:active {
+  transform: scale(0.97);
+}
+
+.btn-secundario {
+  background-color: var(--bg-recuadro);
+  color: var(--texto-primario);
+  border: 1px solid var(--borde-sutil);
+}
+
+.btn-guardar {
+  background-color: var(--btn-blanco);
+  color: var(--btn-texto-oscuro);
+  border: none;
+}
+
+/* Contenedor exacto de la imagen PNG para posicionar el área táctil en % */
+.comprobante-marco {
+  position: relative;
+  width: 100%;
+  line-height: 0;
+  background-color: #1c1c26;
+}
+
+/* Se preserva el menú nativo de iOS al mantener presionada la imagen ("Guardar en Fotos") */
+.comprobante-img {
+  display: block;
+  width: 100%;
+  height: auto;
+  -webkit-touch-callout: default;
+}
+
+/* Zona táctil transparente calibrada exactamente sobre la referencia y el ícono de copiar */
+.zona-copiar-ref {
+  position: absolute;
+  /* Valores por defecto sincronizados con COORDS.copyHotspot en app.js */
+  left: 8.97%;
+  top: 71.77%;
+  width: 31.62%;
+  height: 4.35%;
+  background: transparent;
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.zona-copiar-ref:active {
+  background-color: rgba(255, 255, 255, 0.1);
+}
+
+/* Toast discreto al copiar referencia */
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(28px + env(safe-area-inset-bottom, 0px));
+  transform: translate(-50%, 14px);
+  padding: 9px 16px;
+  border-radius: 999px;
+  background-color: rgba(24, 24, 27, 0.95);
+  border: 1px solid #3f3f46;
+  color: #ffffff;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 50;
+  transition: opacity 180ms ease-out, transform 180ms ease-out;
+}
+
+.toast.visible {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+/* Efectos hover restringidos exclusivamente a punteros finos (escritorio) */
+@media (hover: hover) and (pointer: fine) {
+  .btn-primario:hover:not(:disabled),
+  .btn-guardar:hover {
+    background-color: #e4e4e7;
+  }
+
+  .btn-secundario:hover {
+    background-color: var(--bg-recuadro-activo);
+    border-color: #3f3f46;
+  }
+}

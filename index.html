@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <!-- Configuración de viewport optimizada para PWA en iOS con soporte de notch / Dynamic Island -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#000000">
+  <meta name="color-scheme" content="dark">
+
+  <!-- Meta etiquetas requeridas por Safari en iOS para modo aplicación independiente (Standalone) -->
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Pago Móvil">
+  <meta name="format-detection" content="telephone=no">
+
+  <title>Pago Móvil</title>
+
+  <!-- Rutas 100% relativas para compatibilidad total con GitHub Pages y modo offline -->
+  <link rel="manifest" href="./manifest.json">
+  <link rel="apple-touch-icon" href="./icons/icon-180.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <main class="app-contenedor">
+
+    <!-- =========================================================
+         PANTALLA 1: FORMULARIO DE PAGO MÓVIL (MODO OSCURO)
+         ========================================================= -->
+    <section id="vista-formulario" class="vista" aria-labelledby="titulo-app">
+      <header class="cabecera">
+        <div class="cabecera-titulos">
+          <h1 id="titulo-app" class="titulo">Pago Móvil</h1>
+          <p class="subtitulo">Simulador académico interbancario</p>
+        </div>
+
+        <!-- Indicador discreto de disponibilidad offline controlado por el Service Worker -->
+        <div id="estado-offline" class="estado-offline" role="status" aria-live="polite">
+          <span class="punto-estado" aria-hidden="true"></span>
+          <span id="texto-offline" class="texto-estado">Verificando caché...</span>
+        </div>
+      </header>
+
+      <form id="form-pago" class="formulario" novalidate autocomplete="off">
+        <!-- 1. Cédula / RIF del beneficiario -->
+        <div class="grupo-campo">
+          <label for="input-cedula" class="etiqueta">Documento de identidad</label>
+          <div class="fila-compuesta">
+            <div class="envoltorio-select envoltorio-prefijo">
+              <select id="select-prefijo" class="control control-select" aria-label="Tipo de documento">
+                <option value="V" selected>V</option>
+                <option value="E">E</option>
+                <option value="J">J</option>
+                <option value="P">P</option>
+                <option value="G">G</option>
+              </select>
+            </div>
+            <input
+              type="text"
+              id="input-cedula"
+              class="control control-input"
+              inputmode="numeric"
+              pattern="[0-9]*"
+              minlength="6"
+              maxlength="9"
+              placeholder="Ej. 15649924"
+              enterkeyhint="next"
+              required
+            >
+          </div>
+          <p id="ayuda-cedula" class="ayuda-campo">Entre 6 y 9 dígitos numéricos, sin puntos.</p>
+        </div>
+
+        <!-- 2. Teléfono celular -->
+        <div class="grupo-campo">
+          <label for="input-telefono" class="etiqueta">Teléfono beneficiario</label>
+          <div class="fila-compuesta">
+            <div class="envoltorio-select envoltorio-operadora">
+              <select id="select-operadora" class="control control-select" aria-label="Código de operadora">
+                <option value="0412">0412</option>
+                <option value="0414" selected>0414</option>
+                <option value="0424">0424</option>
+                <option value="0416">0416</option>
+                <option value="0426">0426</option>
+              </select>
+            </div>
+            <input
+              type="text"
+              id="input-telefono"
+              class="control control-input"
+              inputmode="numeric"
+              pattern="[0-9]*"
+              minlength="7"
+              maxlength="7"
+              placeholder="7 dígitos (ej. 9457409)"
+              enterkeyhint="next"
+              required
+            >
+          </div>
+        </div>
+
+        <!-- 3. Nombre del beneficiario (opcional) -->
+        <div class="grupo-campo">
+          <label for="nombre" class="etiqueta">Nombre del beneficiario</label>
+          <input
+            type="text"
+            id="nombre"
+            class="control control-input"
+            placeholder="Opcional"
+            maxlength="25"
+            autocomplete="off"
+            enterkeyhint="next"
+          >
+        </div>
+
+        <!-- 4. Banco destino (Lista oficial con códigos SUDEBAN) -->
+        <div class="grupo-campo">
+          <label for="select-banco" class="etiqueta">Banco destino</label>
+          <div class="envoltorio-select">
+            <select id="select-banco" class="control control-select" required>
+              <option value="0102|Banco de Venezuela">0102 - Banco de Venezuela</option>
+              <option value="0104|Venezolano de Crédito">0104 - Venezolano de Crédito</option>
+              <option value="0105|Mercantil">0105 - Mercantil</option>
+              <option value="0108|Provincial">0108 - Provincial</option>
+              <option value="0114|Bancaribe">0114 - Bancaribe</option>
+              <option value="0115|Exterior">0115 - Exterior</option>
+              <option value="0128|Caroní">0128 - Caroní</option>
+              <option value="0134|Banesco">0134 - Banesco</option>
+              <option value="0137|Sofitasa">0137 - Sofitasa</option>
+              <option value="0138|Plaza">0138 - Plaza</option>
+              <option value="0151|BFC">0151 - BFC</option>
+              <option value="0156|100% Banco">0156 - 100% Banco</option>
+              <option value="0157|DelSur">0157 - DelSur</option>
+              <option value="0163|Tesoro">0163 - Tesoro</option>
+              <option value="0166|Agrícola">0166 - Agrícola</option>
+              <option value="0168|Bancrecer">0168 - Bancrecer</option>
+              <option value="0169|Mi Banco">0169 - Mi Banco</option>
+              <option value="0171|Activo">0171 - Activo</option>
+              <option value="0172|Bancamiga">0172 - Bancamiga</option>
+              <option value="0174|Banplus">0174 - Banplus</option>
+              <option value="0175|Bicentenario">0175 - Bicentenario</option>
+              <option value="0177|Banfanb">0177 - Banfanb</option>
+              <option value="0191|BNC">0191 - BNC</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- 5. Monto en Bolívares con validación estricta en tiempo real -->
+        <div class="grupo-campo">
+          <label for="input-monto" class="etiqueta">Monto (Bs.)</label>
+          <div class="envoltorio-monto">
+            <span class="prefijo-moneda" aria-hidden="true">Bs.</span>
+            <input
+              type="text"
+              id="input-monto"
+              class="control control-input control-monto"
+              inputmode="decimal"
+              placeholder="0,00"
+              enterkeyhint="done"
+              aria-describedby="resumen-monto alerta-monto"
+              required
+            >
+          </div>
+
+          <!-- Alerta de seguridad en tiempo real (límite Bs. 3.000,00) -->
+          <div id="alerta-monto" class="alerta-error oculto" role="alert" aria-live="assertive">
+            Monto no permitido: el límite máximo por seguridad es de Bs. 3.000,00 (3$)
+          </div>
+
+          <!-- Resumen en tiempo real de comisión y total a debitar -->
+          <div id="resumen-monto" class="resumen-monto">
+            <span>Comisión: <strong id="texto-comision-resumen">Bs. 14,00</strong></span>
+            <span class="separador-resumen" aria-hidden="true">|</span>
+            <span>Total: <strong id="texto-total-resumen">Bs. 14,00</strong></span>
+          </div>
+        </div>
+
+        <!-- Acción principal -->
+        <button type="submit" id="btn-pagar" class="btn-primario" disabled>
+          Realizar Pago
+        </button>
+      </form>
+    </section>
+
+    <!-- =========================================================
+         PANTALLA 2: COMPROBANTE PNG GENERADO A RESOLUCIÓN NATIVA
+         ========================================================= -->
+    <section id="vista-comprobante" class="vista vista-comprobante oculto" aria-label="Comprobante de operación">
+      <!-- Barra de acciones externa (no forma parte del PNG descargable) -->
+      <nav class="barra-acciones" aria-label="Acciones del comprobante">
+        <button type="button" id="btn-nuevo-pago" class="btn-accion btn-secundario">
+          ← Nuevo pago
+        </button>
+        <button type="button" id="btn-guardar-img" class="btn-accion btn-guardar">
+          Guardar imagen
+        </button>
+      </nav>
+
+      <!-- Contenedor proporcional de la imagen PNG + zona táctil de copiado -->
+      <div class="comprobante-marco">
+        <img
+          id="comprobante-img"
+          class="comprobante-img"
+          alt="Comprobante de Pago Móvil ejecutado exitosamente"
+        >
+        <button
+          type="button"
+          id="zona-copiar-ref"
+          class="zona-copiar-ref"
+          aria-label="Copiar número de referencia al portapapeles"
+          title="Tocar para copiar referencia"
+        ></button>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Canvas oculto para renderizado en alta resolución nativa -->
+  <canvas id="comprobante-canvas" class="oculto" aria-hidden="true"></canvas>
+
+  <!-- Notificación flotante discreta (Toast) -->
+  <div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true">
+    Referencia copiada
+  </div>
+
+  <script src="./app.js" defer></script>
+</body>
+</html>
