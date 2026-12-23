@@ -2,14 +2,14 @@
  * ============================================================================
  * Service Worker - Simulador Académico de Pago Móvil
  * Archivo: sw.js
- * Estrategia: Cache-First con precacheo completo para operación 100% offline
- *             (Modo Avión en Safari de iOS y alojamiento en GitHub Pages).
+ * Estrategia: Cache-First estricta con precacheo completo para operación 100%
+ *             offline (Modo Avión permanente en iPhone/Safari y GitHub Pages).
  * ============================================================================
  */
 
 'use strict';
 
-const CACHE_NAME = 'pagomovil-v3';
+const CACHE_NAME = 'pagomovil-v4';
 
 // Lista obligatoria de recursos locales con rutas 100% relativas (./)
 const RECURSOS_PRECACHE = [
@@ -25,16 +25,20 @@ const RECURSOS_PRECACHE = [
   './icons/icon-512.png'
 ];
 
-// Fase de instalación: almacena todos los activos críticos en caché local
+// Fase de instalación: precachea obligatoriamente todos los activos locales y activa al instante
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME)
-      .then((cache) => cache.addAll(RECURSOS_PRECACHE))
+      .then((cache) =>
+        cache.addAll(
+          RECURSOS_PRECACHE.map((ruta) => new Request(ruta, { cache: 'reload' }))
+        ).catch(() => cache.addAll(RECURSOS_PRECACHE))
+      )
       .then(() => self.skipWaiting())
   );
 });
 
-// Fase de activación: limpia cachés de versiones anteriores y toma control inmediato
+// Fase de activación: elimina cachés antiguos y reclama inmediatamente todos los clientes
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys()
@@ -49,7 +53,7 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-// Interceptación de peticiones: estrategia Cache-First con fallback a red
+// Interceptación de peticiones: estrategia Cache-First estricta sin bloqueo por mala señal
 self.addEventListener('fetch', (event) => {
   const peticion = event.request;
 
@@ -65,29 +69,56 @@ self.addEventListener('fetch', (event) => {
 
   event.respondWith(
     caches.match(peticion, { ignoreSearch: true }).then((respuestaEnCache) => {
+      // 1. Si está en caché, devolver al instante sin tocar la red
       if (respuestaEnCache) {
         return respuestaEnCache;
       }
 
-      // En navegaciones offline hacia la raíz o subruta en GitHub Pages, servir index.html cacheado
+      // 2. En navegaciones, priorizar ./index.html desde caché para evitar bloqueos con mala señal
       if (peticion.mode === 'navigate') {
-        return caches.match('./index.html').then((indexCacheado) => {
-          return indexCacheado || fetch(peticion);
-        });
+        return caches.match('./index.html', { ignoreSearch: true })
+          .then((indexCacheado) => indexCacheado || caches.match('./', { ignoreSearch: true }))
+          .then((appShell) => {
+            if (appShell) {
+              return appShell;
+            }
+            return fetch(peticion)
+              .then((respuestaRed) => {
+                if (
+                  respuestaRed &&
+                  respuestaRed.status === 200 &&
+                  (respuestaRed.type === 'basic' || respuestaRed.type === 'default')
+                ) {
+                  const copia = respuestaRed.clone();
+                  caches.open(CACHE_NAME).then((cache) => {
+                    cache.put(peticion, copia);
+                  });
+                }
+                return respuestaRed;
+              })
+              .catch(() =>
+                caches.match('./index.html', { ignoreSearch: true })
+                  .then((fallback) => fallback || caches.match('./', { ignoreSearch: true }))
+              );
+          });
       }
 
-      // Fallback a red almacenando nuevos recursos locales válidos
-      return fetch(peticion).then((respuestaRed) => {
-        if (!respuestaRed || respuestaRed.status !== 200 || respuestaRed.type !== 'basic') {
+      // 3. Si no estaba en caché, intentar red y guardar automáticamente si es exitosa
+      return fetch(peticion)
+        .then((respuestaRed) => {
+          if (
+            respuestaRed &&
+            respuestaRed.status === 200 &&
+            (respuestaRed.type === 'basic' || respuestaRed.type === 'default')
+          ) {
+            const copia = respuestaRed.clone();
+            caches.open(CACHE_NAME).then((cache) => {
+              cache.put(peticion, copia);
+            });
+          }
           return respuestaRed;
-        }
-
-        const copia = respuestaRed.clone();
-        caches.open(CACHE_NAME).then((cache) => {
-          cache.put(peticion, copia);
-        });
-        return respuestaRed;
-      });
+        })
+        .catch(() => Response.error());
     })
   );
 });

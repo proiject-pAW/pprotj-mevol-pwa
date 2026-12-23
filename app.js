@@ -21,29 +21,31 @@ const CUENTA_DEBITADA_ULTIMOS4 = '5607';
 
 /** Catálogo oficial validado de bancos SUDEBAN para verificación en capa lógica */
 const BANCOS_SUDEBAN = Object.freeze({
-  '0102': 'Banco de Venezuela',
-  '0104': 'Venezolano de Crédito',
-  '0105': 'Mercantil',
-  '0108': 'Provincial',
-  '0114': 'Bancaribe',
-  '0115': 'Exterior',
-  '0128': 'Caroní',
-  '0134': 'Banesco',
-  '0137': 'Sofitasa',
-  '0138': 'Plaza',
-  '0151': 'BFC',
+  '0191': 'BNC',
   '0156': '100% Banco',
-  '0157': 'DelSur',
-  '0163': 'Tesoro',
-  '0166': 'Agrícola',
-  '0168': 'Bancrecer',
-  '0169': 'Mi Banco',
   '0171': 'Activo',
   '0172': 'Bancamiga',
-  '0174': 'Banplus',
-  '0175': 'Bicentenario',
-  '0177': 'Banfanb',
-  '0191': 'BNC'
+  '0114': 'BanCaribe',
+  '0168': 'BanCrecer',
+  '0134': 'Banesco',
+  '0177': 'BANFANB',
+  '0146': 'BanGente',
+  '0174': 'BanPlus',
+  '0175': 'BDT',
+  '0151': 'BFC',
+  '0128': 'Caroní',
+  '0157': 'Del Sur',
+  '0115': 'Exterior',
+  '0601': 'I.M.C.P.',
+  '0105': 'Mercantil',
+  '0178': 'N58 Banco Digital',
+  '0138': 'Plaza',
+  '0108': 'Provincial',
+  '0169': 'R4',
+  '0137': 'Sofitasa',
+  '0163': 'Tesoro',
+  '0104': 'Venezolano',
+  '0102': 'Venezuela'
 });
 
 const PREFIJOS_VALIDOS = Object.freeze(['V', 'E', 'J', 'P', 'G']);
@@ -70,7 +72,7 @@ const COORDS = {
   cropTopRatio: 116 / 2532, // 0.045814 -> recorta la barra de estado superior
 
   // Tipografía original exacta del comprobante base (Montserrat local @ 45px en 1170w)
-  fontFamily: '"Montserrat", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif',
+  fontFamily: '"Montserrat", sans-serif',
   fontSizeRatio: 45 / 1170,   // 0.038462
   lineHeightRatio: 77 / 2416, // 0.031871
 
@@ -100,7 +102,7 @@ const COORDS = {
       h: 62 / 2416,              // 0.025662
       bgColor: '#000000',
       textColor: '#d0d0d0',
-      fontWeight: '390',
+      fontWeight: '400',
       textX: 756 / 1170,         // 0.646154
       baselineY: (607 - 116) / 2416, // 0.203228
       maxWidth: 135 / 1170       // 0.115385
@@ -239,19 +241,73 @@ let estadoComprobante = {
   toastTimer: null
 };
 
+/** Lista de recursos locales obligatorios para confirmar disponibilidad 100% offline */
+const RECURSOS_CRITICOS_OFFLINE = Object.freeze([
+  './',
+  './index.html',
+  './styles.css',
+  './app.js',
+  './manifest.json',
+  './comprobante-base.jpg',
+  './fonts/montserrat-latin.woff2',
+  './icons/icon-180.png',
+  './icons/icon-192.png',
+  './icons/icon-512.png'
+]);
+
 /** Imagen base precargada localmente para ejecución instantánea sin red */
 const imagenPlantilla = new Image();
 imagenPlantilla.decoding = 'async';
 imagenPlantilla.src = './comprobante-base.jpg';
+let promesaImagenPlantilla = null;
 
-/** Precarga inmediata de la fuente Montserrat local para uso en HTML5 Canvas */
-const promesaFuenteComprobante = (document.fonts && typeof document.fonts.load === 'function')
-  ? Promise.all([
-      document.fonts.load('390 45px "Montserrat"'),
-      document.fonts.load('400 45px "Montserrat"'),
-      document.fonts.load('700 45px "Montserrat"')
-    ]).catch(() => {})
-  : Promise.resolve();
+/** Estado de registro explícito de la fuente local Montserrat para HTML5 Canvas */
+let promesaFuenteMontserrat = null;
+let fuenteMontserratRegistrada = false;
+
+/**
+ * Carga ./fonts/montserrat-latin.woff2 mediante fetch -> arrayBuffer() directo
+ * desde el caché local del Service Worker, la registra explícitamente con FontFace
+ * y fuerza la activación de los pesos estándar 400 y 700 antes de usar <canvas>.
+ *
+ * @returns {Promise<void>}
+ */
+async function cargarFuenteMontserrat() {
+  if (!fuenteMontserratRegistrada) {
+    if (!promesaFuenteMontserrat) {
+      promesaFuenteMontserrat = (async () => {
+        const respuesta = await fetch('./fonts/montserrat-latin.woff2');
+        if (!respuesta.ok) {
+          throw new Error(`No se pudo cargar ./fonts/montserrat-latin.woff2 (${respuesta.status})`);
+        }
+        const buffer = await respuesta.arrayBuffer();
+
+        if (typeof FontFace === 'function' && document.fonts && typeof document.fonts.add === 'function') {
+          const font = new FontFace('Montserrat', buffer, {
+            style: 'normal',
+            weight: '100 900',
+            display: 'block'
+          });
+          await font.load();
+          document.fonts.add(font);
+        }
+        fuenteMontserratRegistrada = true;
+      })().catch((error) => {
+        promesaFuenteMontserrat = null;
+        throw error;
+      });
+    }
+    await promesaFuenteMontserrat;
+  }
+
+  if (document.fonts && typeof document.fonts.load === 'function') {
+    await Promise.all([
+      document.fonts.load('400 32px "Montserrat"'),
+      document.fonts.load('700 32px "Montserrat"'),
+      document.fonts.ready
+    ]);
+  }
+}
 
 /* --------------------------------------------------------------------------
  * 4. FUNCIONES UTILITARIAS DE FORMATO Y PARSEO
@@ -497,18 +553,54 @@ function wrapText(ctx, texto, x, baselineY, maxWidth, lineHeight, maxLines = 2) 
 }
 
 /**
- * Asegura que la imagen base local esté completamente cargada y decodificada.
+ * Asegura que la imagen base local esté completamente cargada y decodificada en memoria.
  *
  * @returns {Promise<HTMLImageElement>}
  */
 function asegurarImagenPlantilla() {
-  if (imagenPlantilla.complete && imagenPlantilla.naturalWidth > 0) {
-    return Promise.resolve(imagenPlantilla);
+  if (promesaImagenPlantilla) {
+    return promesaImagenPlantilla;
   }
-  return new Promise((resolve, reject) => {
-    imagenPlantilla.onload = () => resolve(imagenPlantilla);
-    imagenPlantilla.onerror = () => reject(new Error('No se pudo cargar ./comprobante-base.jpg'));
-  });
+
+  promesaImagenPlantilla = (async () => {
+    if (!imagenPlantilla.src) {
+      imagenPlantilla.src = './comprobante-base.jpg';
+    }
+
+    if (typeof imagenPlantilla.decode === 'function') {
+      try {
+        await imagenPlantilla.decode();
+        if (imagenPlantilla.naturalWidth > 0) {
+          return imagenPlantilla;
+        }
+      } catch (_) {
+        // Si decode() rechaza antes de finalizar la carga inicial, continuar con onload
+      }
+    }
+
+    if (imagenPlantilla.complete && imagenPlantilla.naturalWidth > 0) {
+      return imagenPlantilla;
+    }
+
+    return new Promise((resolve, reject) => {
+      imagenPlantilla.onload = async () => {
+        if (typeof imagenPlantilla.decode === 'function') {
+          try {
+            await imagenPlantilla.decode();
+          } catch (_) {
+            // La imagen ya está completa con naturalWidth válido
+          }
+        }
+        resolve(imagenPlantilla);
+      };
+      imagenPlantilla.onerror = () => {
+        promesaImagenPlantilla = null;
+        reject(new Error('No se pudo cargar ./comprobante-base.jpg'));
+      };
+    });
+  })();
+
+  return promesaImagenPlantilla;
 }
 
 /**
@@ -548,14 +640,9 @@ async function generarComprobante(datos) {
     return;
   }
 
-  // Cargar plantilla base local y asegurar que la fuente Montserrat esté lista en Canvas
-  const [img] = await Promise.all([
-    asegurarImagenPlantilla(),
-    promesaFuenteComprobante
-  ]);
-  if (document.fonts && document.fonts.ready) {
-    await document.fonts.ready;
-  }
+  // Cargar plantilla base decodificada y validar fuente local Montserrat justo antes de pintar el Canvas
+  await cargarFuenteMontserrat();
+  const img = await asegurarImagenPlantilla();
   const srcW = img.naturalWidth;
   const srcH = img.naturalHeight;
 
@@ -622,9 +709,10 @@ async function generarComprobante(datos) {
     ctx.fillStyle = cfg.bgColor;
     ctx.fillRect(rx, ry, rw, rh);
 
-    // Configurar estilo tipográfico del campo
+    // Configurar estilo tipográfico del campo (siempre "Montserrat" con pesos estándar 400 o 700)
     const fontSizePx = cfg.fontSizeRatio ? Math.round(outW * cfg.fontSizeRatio) : defaultFontSizePx;
-    ctx.font = `${cfg.fontWeight} ${fontSizePx}px ${COORDS.fontFamily}`;
+    const pesoEstable = cfg.fontWeight === '700' ? '700' : '400';
+    ctx.font = `${pesoEstable} ${fontSizePx}px "Montserrat", sans-serif`;
     ctx.fillStyle = cfg.textColor;
 
     const tx = Math.round(cfg.textX * outW);
@@ -641,7 +729,7 @@ async function generarComprobante(datos) {
       const anchoMedido = ctx.measureText(texto).width;
       if (anchoMedido > anchoPermitido && anchoMedido > 0) {
         const tamanoAjustado = Math.floor(fontSizePx * (anchoPermitido / anchoMedido));
-        ctx.font = `${cfg.fontWeight} ${tamanoAjustado}px ${COORDS.fontFamily}`;
+        ctx.font = `${pesoEstable} ${tamanoAjustado}px "Montserrat", sans-serif`;
       }
       ctx.fillText(texto, tx, ty);
     } else {
@@ -853,35 +941,97 @@ function inicializarEventos() {
 }
 
 /**
- * Actualiza el indicador visual cuando el Service Worker ya tiene la app lista offline.
+ * Verifica que todos los archivos críticos para operar sin señal estén confirmados en CacheStorage.
+ *
+ * @returns {Promise<boolean>}
  */
-function marcarListoSinConexion() {
-  dom.estadoOffline.classList.add('listo');
-  dom.textoOffline.textContent = 'Listo sin conexión';
+async function confirmarRecursosCriticosEnCache() {
+  if (!('caches' in window)) {
+    return false;
+  }
+
+  try {
+    const coincidencias = await Promise.all(
+      RECURSOS_CRITICOS_OFFLINE.map((ruta) => caches.match(ruta, { ignoreSearch: true }))
+    );
+    return coincidencias.every(Boolean);
+  } catch (_) {
+    return false;
+  }
 }
 
 /**
- * Registra el Service Worker usando estrictamente ruta relativa (./sw.js)
- * para compatibilidad con subdirectorios de GitHub Pages.
+ * Actualiza el indicador visual a "Listo sin conexión" únicamente cuando:
+ *   1. El Service Worker está activo (activated).
+ *   2. Todos los recursos críticos están confirmados en caches.
+ *   3. La plantilla base (img.decode()) y la fuente Montserrat están precargadas en memoria.
+ *
+ * @param {ServiceWorkerRegistration | null} [registro]
  */
-async function registrarServiceWorker() {
+async function verificarYMarcarListoSinConexion(registro) {
+  try {
+    const reg = registro || (await navigator.serviceWorker.getRegistration('./'));
+    const workerActivo = reg && reg.active && reg.active.state === 'activated';
+    if (!workerActivo && !navigator.serviceWorker.controller) {
+      return;
+    }
+
+    const [, , recursosEnCache] = await Promise.all([
+      asegurarImagenPlantilla(),
+      cargarFuenteMontserrat(),
+      confirmarRecursosCriticosEnCache()
+    ]);
+
+    if (recursosEnCache) {
+      dom.estadoOffline.classList.add('listo');
+      dom.textoOffline.textContent = 'Listo sin conexión';
+    }
+  } catch (error) {
+    console.warn('Verificación de recursos offline pendiente:', error);
+  }
+}
+
+/**
+ * Solicita almacenamiento persistente, precarga en memoria comprobante-base.jpg
+ * y Montserrat, y registra ./sw.js verificando el caché crítico completo.
+ */
+async function inicializarModoOfflinePermanente() {
+  // 1. Solicitar persistencia del almacenamiento local para evitar purgas de caché en iOS
+  if (navigator.storage && navigator.storage.persist) {
+    navigator.storage.persist().catch(() => {});
+  }
+
+  // 2. Precargar de inmediato en RAM el bitmap decodificado y el binario WOFF2 de Montserrat
+  const promesaPrecargaMemoria = Promise.all([
+    asegurarImagenPlantilla(),
+    cargarFuenteMontserrat()
+  ]).catch((err) => {
+    console.warn('Precarga inicial en memoria con advertencia:', err);
+  });
+
   if (!('serviceWorker' in navigator)) {
+    await promesaPrecargaMemoria;
     dom.textoOffline.textContent = 'Modo local';
     return;
   }
 
   try {
-    const registro = await navigator.serviceWorker.register('./sw.js', { scope: './' });
-
-    if (registro.active || navigator.serviceWorker.controller) {
-      marcarListoSinConexion();
+    let registro = null;
+    try {
+      registro = await navigator.serviceWorker.register('./sw.js', { scope: './' });
+    } catch (errRegistro) {
+      // En Modo Avión estricto, recuperar el registro existente ya instalado
+      registro = await navigator.serviceWorker.getRegistration('./');
+      if (!registro) {
+        throw errRegistro;
+      }
     }
 
     const vigilarInstalacion = (worker) => {
       if (!worker) return;
       worker.addEventListener('statechange', () => {
         if (worker.state === 'activated') {
-          marcarListoSinConexion();
+          verificarYMarcarListoSinConexion(registro);
         }
       });
     };
@@ -893,11 +1043,15 @@ async function registrarServiceWorker() {
       vigilarInstalacion(registro.installing);
     });
 
-    navigator.serviceWorker.addEventListener('controllerchange', marcarListoSinConexion);
-    await navigator.serviceWorker.ready;
-    marcarListoSinConexion();
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      verificarYMarcarListoSinConexion(registro);
+    });
+
+    await promesaPrecargaMemoria;
+    const registroListo = await navigator.serviceWorker.ready;
+    await verificarYMarcarListoSinConexion(registroListo || registro);
   } catch (error) {
-    console.warn('No se pudo registrar el Service Worker:', error);
+    console.warn('No se pudo inicializar el Service Worker:', error);
     dom.textoOffline.textContent = 'Sin caché SW';
   }
 }
@@ -905,4 +1059,4 @@ async function registrarServiceWorker() {
 // Inicialización al cargar el documento
 inicializarEventos();
 validarFormularioTiempoReal();
-registrarServiceWorker();
+inicializarModoOfflinePermanente();

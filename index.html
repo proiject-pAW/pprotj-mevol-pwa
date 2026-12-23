@@ -119,29 +119,31 @@
           <label for="select-banco" class="etiqueta">Banco destino</label>
           <div class="envoltorio-select">
             <select id="select-banco" class="control control-select" required>
-              <option value="0102|Banco de Venezuela">0102 - Banco de Venezuela</option>
-              <option value="0104|Venezolano de Crédito">0104 - Venezolano de Crédito</option>
-              <option value="0105|Mercantil">0105 - Mercantil</option>
-              <option value="0108|Provincial">0108 - Provincial</option>
-              <option value="0114|Bancaribe">0114 - Bancaribe</option>
-              <option value="0115|Exterior">0115 - Exterior</option>
-              <option value="0128|Caroní">0128 - Caroní</option>
-              <option value="0134|Banesco">0134 - Banesco</option>
-              <option value="0137|Sofitasa">0137 - Sofitasa</option>
-              <option value="0138|Plaza">0138 - Plaza</option>
-              <option value="0151|BFC">0151 - BFC</option>
+              <option value="0191|BNC">0191 - BNC</option>
               <option value="0156|100% Banco">0156 - 100% Banco</option>
-              <option value="0157|DelSur">0157 - DelSur</option>
-              <option value="0163|Tesoro">0163 - Tesoro</option>
-              <option value="0166|Agrícola">0166 - Agrícola</option>
-              <option value="0168|Bancrecer">0168 - Bancrecer</option>
-              <option value="0169|Mi Banco">0169 - Mi Banco</option>
               <option value="0171|Activo">0171 - Activo</option>
               <option value="0172|Bancamiga">0172 - Bancamiga</option>
-              <option value="0174|Banplus">0174 - Banplus</option>
-              <option value="0175|Bicentenario">0175 - Bicentenario</option>
-              <option value="0177|Banfanb">0177 - Banfanb</option>
-              <option value="0191|BNC">0191 - BNC</option>
+              <option value="0114|BanCaribe">0114 - BanCaribe</option>
+              <option value="0168|BanCrecer">0168 - BanCrecer</option>
+              <option value="0134|Banesco">0134 - Banesco</option>
+              <option value="0177|BANFANB">0177 - BANFANB</option>
+              <option value="0146|BanGente">0146 - BanGente</option>
+              <option value="0174|BanPlus">0174 - BanPlus</option>
+              <option value="0175|BDT">0175 - BDT</option>
+              <option value="0151|BFC">0151 - BFC</option>
+              <option value="0128|Caroní">0128 - Caroní</option>
+              <option value="0157|Del Sur">0157 - Del Sur</option>
+              <option value="0115|Exterior">0115 - Exterior</option>
+              <option value="0601|I.M.C.P.">0601 - I.M.C.P.</option>
+              <option value="0105|Mercantil">0105 - Mercantil</option>
+              <option value="0178|N58 Banco Digital">0178 - N58 Banco Digital</option>
+              <option value="0138|Plaza">0138 - Plaza</option>
+              <option value="0108|Provincial">0108 - Provincial</option>
+              <option value="0169|R4">0169 - R4</option>
+              <option value="0137|Sofitasa">0137 - Sofitasa</option>
+              <option value="0163|Tesoro">0163 - Tesoro</option>
+              <option value="0104|Venezolano">0104 - Venezolano</option>
+              <option value="0102|Venezuela">0102 - Venezuela</option>
             </select>
           </div>
         </div>
@@ -170,9 +172,9 @@
 
           <!-- Resumen en tiempo real de comisión y total a debitar -->
           <div id="resumen-monto" class="resumen-monto">
-            <span>Comisión: <strong id="texto-comision-resumen">Bs. 14,00</strong></span>
+            <span>Comisión: <strong id="texto-comision-resumen">Bs. 0,00</strong></span>
             <span class="separador-resumen" aria-hidden="true">|</span>
-            <span>Total: <strong id="texto-total-resumen">Bs. 14,00</strong></span>
+            <span>Total: <strong id="texto-total-resumen">Bs. 0,00</strong></span>
           </div>
         </div>
 
@@ -222,6 +224,15 @@
   <!-- Notificación flotante discreta (Toast) -->
   <div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true">
     Referencia copiada
+  </div>
+
+  <!-- Precarga forzada de glifos Montserrat (pesos 400 y 700) en WebKit / Safari iOS -->
+  <div
+    aria-hidden="true"
+    style="opacity: 0; position: absolute; top: 0; left: 0; pointer-events: none; user-select: none; -webkit-user-select: none; z-index: -1;"
+  >
+    <span style="font-family: &quot;Montserrat&quot;; font-weight: 400;">Bs. 0123456789,- Pago Móvil</span>
+    <span style="font-family: &quot;Montserrat&quot;; font-weight: 700;">Bs. 0123456789,- Pago Móvil</span>
   </div>
 
   <script src="./app.js" defer></script>
