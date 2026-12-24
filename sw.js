@@ -9,7 +9,7 @@
 
 'use strict';
 
-const CACHE_NAME = 'pagomovil-v4';
+const CACHE_NAME = 'pagomovil-v5';
 
 // Lista obligatoria de recursos locales con rutas 100% relativas (./)
 const RECURSOS_PRECACHE = [
@@ -67,15 +67,22 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  // No cachear el propio script del Service Worker para permitir actualizaciones limpias
+  if (url.pathname.endsWith('/sw.js')) {
+    return;
+  }
+
+  const esNavegacion = peticion.mode === 'navigate' || peticion.destination === 'document';
+
   event.respondWith(
     caches.match(peticion, { ignoreSearch: true }).then((respuestaEnCache) => {
-      // 1. Si está en caché, devolver al instante sin tocar la red
+      // 1. Estrategia Cache-First estricta: devolver al instante sin tocar la red
       if (respuestaEnCache) {
         return respuestaEnCache;
       }
 
-      // 2. En navegaciones, priorizar ./index.html desde caché para evitar bloqueos con mala señal
-      if (peticion.mode === 'navigate') {
+      // 2. En navegaciones offline o subrutas, priorizar ./index.html desde caché
+      if (esNavegacion) {
         return caches.match('./index.html', { ignoreSearch: true })
           .then((indexCacheado) => indexCacheado || caches.match('./', { ignoreSearch: true }))
           .then((appShell) => {
@@ -90,20 +97,21 @@ self.addEventListener('fetch', (event) => {
                   (respuestaRed.type === 'basic' || respuestaRed.type === 'default')
                 ) {
                   const copia = respuestaRed.clone();
-                  caches.open(CACHE_NAME).then((cache) => {
-                    cache.put(peticion, copia);
-                  });
+                  caches.open(CACHE_NAME)
+                    .then((cache) => cache.put(peticion, copia))
+                    .catch(() => {});
                 }
                 return respuestaRed;
               })
               .catch(() =>
                 caches.match('./index.html', { ignoreSearch: true })
                   .then((fallback) => fallback || caches.match('./', { ignoreSearch: true }))
+                  .then((respaldoFinal) => respaldoFinal || Response.error())
               );
           });
       }
 
-      // 3. Si no estaba en caché, intentar red y guardar automáticamente si es exitosa
+      // 3. Si un activo local no estaba en caché, intentar red y almacenarlo de forma segura
       return fetch(peticion)
         .then((respuestaRed) => {
           if (
@@ -112,9 +120,9 @@ self.addEventListener('fetch', (event) => {
             (respuestaRed.type === 'basic' || respuestaRed.type === 'default')
           ) {
             const copia = respuestaRed.clone();
-            caches.open(CACHE_NAME).then((cache) => {
-              cache.put(peticion, copia);
-            });
+            caches.open(CACHE_NAME)
+              .then((cache) => cache.put(peticion, copia))
+              .catch(() => {});
           }
           return respuestaRed;
         })

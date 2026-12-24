@@ -206,9 +206,31 @@ Object.freeze(COORDS.fields);
 Object.freeze(COORDS);
 
 /* --------------------------------------------------------------------------
- * 3. REFERENCIAS DEL DOM Y ESTADO EN MEMORIA
+ * 3. REFERENCIAS DEL DOM Y ESTADO EN MEMORIA (100% RAM / CERO STORAGE)
  * -------------------------------------------------------------------------- */
+const CODIGO_ACCESO_INTERNO = '4946';
+const LONGITUD_PIN = 4;
+
+/** Estado de bloqueo exclusivamente en memoria RAM (jamás en storage ni cookies) */
+let appDesbloqueada = false;
+let pinBuffer = '';
+let pinEnPausaError = false;
+let timerErrorPin = null;
+let timerOcultarBloqueo = null;
+
+/** Bloqueos de concurrencia para evitar envíos dobles o registros duplicados */
+let generandoComprobante = false;
+let compartiendoImagen = false;
+let eventosInicializados = false;
+let swListenersRegistrados = false;
+
 const dom = {
+  pantallaBloqueo: document.getElementById('pantalla-bloqueo'),
+  pinIndicadores: document.getElementById('pin-indicadores'),
+  pinPuntos: Array.from(document.querySelectorAll('#pin-indicadores .pin-punto')),
+  pinTeclado: document.querySelector('.pin-teclado'),
+  btnPinBorrar: document.getElementById('btn-pin-borrar'),
+  appContenedor: document.getElementById('app-contenedor'),
   vistaFormulario: document.getElementById('vista-formulario'),
   vistaComprobante: document.getElementById('vista-comprobante'),
   formPago: document.getElementById('form-pago'),
@@ -241,6 +263,207 @@ let estadoComprobante = {
   toastTimer: null
 };
 
+/**
+ * Libera de forma segura el ObjectURL y el Blob del comprobante anterior
+ * para prevenir fugas de memoria al generar nuevos pagos o volver al formulario.
+ *
+ * @param {boolean} [limpiarImagenDom=false] - Si es true, limpia también el atributo src del <img>.
+ */
+function liberarComprobanteActual(limpiarImagenDom = false) {
+  if (estadoComprobante.objectUrl) {
+    try {
+      URL.revokeObjectURL(estadoComprobante.objectUrl);
+    } catch (_) {
+      // Ignorar si el navegador ya invalidó la URL
+    }
+    estadoComprobante.objectUrl = null;
+  }
+  estadoComprobante.blob = null;
+  estadoComprobante.referencia = '';
+
+  if (limpiarImagenDom && dom.comprobanteImg) {
+    dom.comprobanteImg.removeAttribute('src');
+  }
+}
+
+/* --------------------------------------------------------------------------
+ * 3.1. CONTROL DE PANTALLA DE ACCESO CON CÓDIGO INTERNO (4946)
+ * -------------------------------------------------------------------------- */
+
+/**
+ * Sincroniza visualmente los 4 indicadores circulares con la longitud recibida.
+ *
+ * @param {number} [cantidadActivos=pinBuffer.length]
+ */
+function actualizarIndicadoresPin(cantidadActivos = pinBuffer.length) {
+  if (!Array.isArray(dom.pinPuntos) || dom.pinPuntos.length === 0) return;
+  for (let i = 0; i < dom.pinPuntos.length; i++) {
+    const punto = dom.pinPuntos[i];
+    if (punto) {
+      punto.classList.toggle('activo', i < cantidadActivos);
+    }
+  }
+}
+
+/**
+ * Bloquea inmediatamente la aplicación, limpia cualquier buffer de PIN en RAM
+ * y restaura la pantalla negra de acceso (usado al iniciar y al volver de bfcache).
+ */
+function bloquearApp() {
+  appDesbloqueada = false;
+  pinBuffer = '';
+  pinEnPausaError = false;
+
+  if (timerErrorPin) {
+    clearTimeout(timerErrorPin);
+    timerErrorPin = null;
+  }
+  if (timerOcultarBloqueo) {
+    clearTimeout(timerOcultarBloqueo);
+    timerOcultarBloqueo = null;
+  }
+
+  if (document.activeElement && typeof document.activeElement.blur === 'function') {
+    document.activeElement.blur();
+  }
+
+  if (dom.appContenedor) {
+    dom.appContenedor.hidden = true;
+    dom.appContenedor.classList.add('oculto');
+    dom.appContenedor.setAttribute('aria-hidden', 'true');
+  }
+
+  liberarComprobanteActual(true);
+  if (dom.vistaComprobante && dom.vistaFormulario) {
+    dom.vistaComprobante.classList.add('oculto');
+    dom.vistaFormulario.classList.remove('oculto');
+  }
+  if (dom.toast) {
+    dom.toast.classList.remove('visible');
+  }
+
+  if (dom.pinIndicadores) {
+    dom.pinIndicadores.classList.remove('sacudir');
+  }
+  actualizarIndicadoresPin(0);
+
+  if (dom.pantallaBloqueo) {
+    dom.pantallaBloqueo.hidden = false;
+    dom.pantallaBloqueo.classList.remove('oculto', 'desbloqueada');
+    dom.pantallaBloqueo.removeAttribute('aria-hidden');
+  }
+}
+
+/**
+ * Limpia el PIN en memoria RAM, revela el contenedor principal y oculta
+ * la pantalla de bloqueo con una transición suave sin bloquear la interacción.
+ */
+function desbloquearApp() {
+  pinBuffer = '';
+  pinEnPausaError = false;
+  appDesbloqueada = true;
+
+  if (timerErrorPin) {
+    clearTimeout(timerErrorPin);
+    timerErrorPin = null;
+  }
+  if (timerOcultarBloqueo) {
+    clearTimeout(timerOcultarBloqueo);
+    timerOcultarBloqueo = null;
+  }
+
+  if (document.activeElement && typeof document.activeElement.blur === 'function') {
+    document.activeElement.blur();
+  }
+
+  if (dom.appContenedor) {
+    dom.appContenedor.hidden = false;
+    dom.appContenedor.classList.remove('oculto');
+    dom.appContenedor.removeAttribute('aria-hidden');
+  }
+
+  validarFormularioTiempoReal();
+
+  if (dom.pantallaBloqueo) {
+    dom.pantallaBloqueo.classList.add('desbloqueada');
+    dom.pantallaBloqueo.setAttribute('aria-hidden', 'true');
+
+    timerOcultarBloqueo = setTimeout(() => {
+      timerOcultarBloqueo = null;
+      if (appDesbloqueada && dom.pantallaBloqueo) {
+        dom.pantallaBloqueo.hidden = true;
+        dom.pantallaBloqueo.classList.add('oculto');
+      }
+      actualizarIndicadoresPin(0);
+    }, 210);
+  } else {
+    actualizarIndicadoresPin(0);
+  }
+}
+
+/**
+ * Registra un dígito en el buffer en memoria y valida automáticamente al 4.º dígito.
+ *
+ * @param {string} digito - Carácter numérico entre '0' y '9'.
+ */
+function ingresarDigitoPin(digito) {
+  if (appDesbloqueada || pinEnPausaError) return;
+  if (!/^[0-9]$/.test(String(digito))) return;
+  if (pinBuffer.length >= LONGITUD_PIN) return;
+
+  pinBuffer += String(digito);
+  actualizarIndicadoresPin();
+
+  if (pinBuffer.length < LONGITUD_PIN) {
+    return;
+  }
+
+  if (pinBuffer === CODIGO_ACCESO_INTERNO) {
+    desbloquearApp();
+    return;
+  }
+
+  // PIN incorrecto: sacudida breve + feedback táctil si existe + limpieza tras 250 ms sin pistas
+  pinEnPausaError = true;
+
+  if (typeof navigator.vibrate === 'function') {
+    try {
+      navigator.vibrate([35, 30, 35]);
+    } catch (_) {
+      // Ignorar en plataformas que no soportan vibración web
+    }
+  }
+
+  if (dom.pinIndicadores) {
+    dom.pinIndicadores.classList.remove('sacudir');
+    void dom.pinIndicadores.offsetWidth;
+    dom.pinIndicadores.classList.add('sacudir');
+  }
+
+  if (timerErrorPin) {
+    clearTimeout(timerErrorPin);
+  }
+  timerErrorPin = setTimeout(() => {
+    timerErrorPin = null;
+    pinBuffer = '';
+    pinEnPausaError = false;
+    if (dom.pinIndicadores) {
+      dom.pinIndicadores.classList.remove('sacudir');
+    }
+    actualizarIndicadoresPin(0);
+  }, 250);
+}
+
+/**
+ * Elimina el último dígito ingresado en la pantalla de bloqueo.
+ */
+function borrarDigitoPin() {
+  if (appDesbloqueada || pinEnPausaError) return;
+  if (pinBuffer.length === 0) return;
+  pinBuffer = pinBuffer.slice(0, -1);
+  actualizarIndicadoresPin();
+}
+
 /** Lista de recursos locales obligatorios para confirmar disponibilidad 100% offline */
 const RECURSOS_CRITICOS_OFFLINE = Object.freeze([
   './',
@@ -261,21 +484,51 @@ imagenPlantilla.decoding = 'async';
 imagenPlantilla.src = './comprobante-base.jpg';
 let promesaImagenPlantilla = null;
 
-/** Estado de registro explícito de la fuente local Montserrat para HTML5 Canvas */
+/** Estado idempotente de registro y activación de la fuente local Montserrat para Canvas */
 let promesaFuenteMontserrat = null;
 let fuenteMontserratRegistrada = false;
+let fuenteMontserratLista = false;
 
 /**
- * Carga ./fonts/montserrat-latin.woff2 mediante fetch -> arrayBuffer() directo
- * desde el caché local del Service Worker, la registra explícitamente con FontFace
- * y fuerza la activación de los pesos estándar 400 y 700 antes de usar <canvas>.
+ * Carga ./fonts/montserrat-latin.woff2 de forma estrictamente idempotente
+ * (sin descargar ni registrar FontFace repetidas veces si ya está activa) y
+ * garantiza que los pesos 400 y 700 estén listos antes de cualquier fillText.
  *
  * @returns {Promise<void>}
  */
 async function cargarFuenteMontserrat() {
-  if (!fuenteMontserratRegistrada) {
-    if (!promesaFuenteMontserrat) {
-      promesaFuenteMontserrat = (async () => {
+  if (fuenteMontserratLista) {
+    const sigueDisponible =
+      !document.fonts ||
+      typeof document.fonts.check !== 'function' ||
+      (document.fonts.check('400 32px "Montserrat"') && document.fonts.check('700 32px "Montserrat"'));
+
+    if (sigueDisponible) {
+      return;
+    }
+    fuenteMontserratLista = false;
+  }
+
+  if (promesaFuenteMontserrat) {
+    return promesaFuenteMontserrat;
+  }
+
+  promesaFuenteMontserrat = (async () => {
+    let yaCargadaEnDocument = false;
+    if (document.fonts && typeof document.fonts.forEach === 'function') {
+      document.fonts.forEach((face) => {
+        if (
+          face &&
+          String(face.family || '').replace(/["']/g, '').trim().toLowerCase() === 'montserrat' &&
+          face.status === 'loaded'
+        ) {
+          yaCargadaEnDocument = true;
+        }
+      });
+    }
+
+    if (!fuenteMontserratRegistrada && !yaCargadaEnDocument) {
+      try {
         const respuesta = await fetch('./fonts/montserrat-latin.woff2');
         if (!respuesta.ok) {
           throw new Error(`No se pudo cargar ./fonts/montserrat-latin.woff2 (${respuesta.status})`);
@@ -292,21 +545,31 @@ async function cargarFuenteMontserrat() {
           document.fonts.add(font);
         }
         fuenteMontserratRegistrada = true;
-      })().catch((error) => {
-        promesaFuenteMontserrat = null;
-        throw error;
-      });
+      } catch (errCarga) {
+        if (!document.fonts || typeof document.fonts.load !== 'function') {
+          throw errCarga;
+        }
+      }
+    } else {
+      fuenteMontserratRegistrada = true;
     }
-    await promesaFuenteMontserrat;
-  }
 
-  if (document.fonts && typeof document.fonts.load === 'function') {
-    await Promise.all([
-      document.fonts.load('400 32px "Montserrat"'),
-      document.fonts.load('700 32px "Montserrat"'),
-      document.fonts.ready
-    ]);
-  }
+    if (document.fonts && typeof document.fonts.load === 'function') {
+      await Promise.all([
+        document.fonts.load('400 45px "Montserrat"'),
+        document.fonts.load('700 45px "Montserrat"'),
+        document.fonts.ready
+      ]);
+    }
+
+    fuenteMontserratLista = true;
+  })().catch((error) => {
+    promesaFuenteMontserrat = null;
+    fuenteMontserratLista = false;
+    throw error;
+  });
+
+  return promesaFuenteMontserrat;
 }
 
 /* --------------------------------------------------------------------------
@@ -345,10 +608,11 @@ function formatearBs(valor) {
 }
 
 /**
- * Limpia y normaliza la entrada del campo de monto aceptando tanto coma (,)
- * como punto (.) como separador decimal (compatible con teclado iOS y PC).
+ * Limpia y normaliza la entrada del campo de monto aceptando coma (,) o punto (.)
+ * como separador decimal, manejando espacios, etiquetas de moneda ("Bs."),
+ * múltiples puntos/comas, ceros a la izquierda, cadenas vacías y textos pegados.
  *
- * @param {string} textoCrudo - Cadena ingresada por el usuario.
+ * @param {string} textoCrudo - Cadena ingresada o pegada por el usuario.
  * @returns {{ textoLimpio: string, valorNumerico: number }}
  */
 function normalizarEntradaMonto(textoCrudo) {
@@ -356,24 +620,44 @@ function normalizarEntradaMonto(textoCrudo) {
     return { textoLimpio: '', valorNumerico: NaN };
   }
 
-  // Conservar únicamente dígitos, puntos y comas
-  let limpio = textoCrudo.replace(/[^0-9.,]/g, '');
-  if (limpio === '') {
+  const recorte = textoCrudo.slice(0, 80).trim();
+  if (recorte === '') {
     return { textoLimpio: '', valorNumerico: NaN };
   }
 
-  // Si el usuario pegó un número con separador de miles y decimal (ej. "3.000,01" o "3,000.01")
+  // Permitir iniciar escritura decimal directa con "," o "." en teclado móvil
+  if (recorte === ',' || recorte === '.') {
+    return { textoLimpio: `0${recorte}`, valorNumerico: 0 };
+  }
+
+  // Eliminar prefijos/sufijos monetarios ("Bs.", "Bs.S.", "VES", "VEF") cuyos puntos alteran el parseo
+  const sinMoneda = recorte.replace(/b\s*s\.?(?:\s*s\.?)?|v\s*e\s*[sf]\.?/gi, '');
+
+  // Conservar únicamente dígitos, puntos y comas (descarta espacios, \u00A0 y letras)
+  let limpio = sinMoneda.replace(/[^0-9.,]/g, '');
+  if (limpio === '' || !/\d/.test(limpio)) {
+    return { textoLimpio: '', valorNumerico: NaN };
+  }
+
   const tienePunto = limpio.includes('.');
   const tieneComa = limpio.includes(',');
+
   if (tienePunto && tieneComa) {
+    // El último separador actúa como decimal ("3.000,00" o "3,000.00")
     if (limpio.lastIndexOf(',') > limpio.lastIndexOf('.')) {
       limpio = limpio.replace(/\./g, '');
     } else {
       limpio = limpio.replace(/,/g, '');
     }
+  } else if (tienePunto && /^\d{1,3}(\.\d{3}){2,}$/.test(limpio)) {
+    // Múltiples separadores de miles sin parte decimal (ej. "1.000.000")
+    limpio = limpio.replace(/\./g, '');
+  } else if (tieneComa && /^\d{1,3}(,\d{3}){2,}$/.test(limpio)) {
+    // Múltiples comas de miles sin parte decimal (ej. "1,000,000")
+    limpio = limpio.replace(/,/g, '');
   }
 
-  // Localizar el primer separador decimal (punto o coma)
+  // Localizar el primer separador decimal restante (punto o coma)
   const indiceSep = limpio.search(/[.,]/);
   let separadorVisual = '';
   let parteEntera = limpio;
@@ -384,6 +668,11 @@ function normalizarEntradaMonto(textoCrudo) {
     parteEntera = limpio.slice(0, indiceSep).replace(/[.,]/g, '');
     // Limitar decimales a máximo 2 dígitos eliminando separadores adicionales
     parteDecimal = limpio.slice(indiceSep + 1).replace(/[.,]/g, '').slice(0, 2);
+  }
+
+  // Acotar longitud entera a 12 dígitos seguros para evitar Infinity o desborde visual
+  if (parteEntera.length > 12) {
+    parteEntera = parteEntera.slice(0, 12);
   }
 
   // Evitar múltiples ceros a la izquierda innecesarios (ej. "005" -> "5", permitiendo "0,50")
@@ -402,8 +691,11 @@ function normalizarEntradaMonto(textoCrudo) {
     ? `${parteEntera}.${parteDecimal || '0'}`
     : parteEntera;
 
-  const valorNumerico = Number(cadenaEstandar);
-  return { textoLimpio, valorNumerico };
+  const valorNumerico = cadenaEstandar === '' ? NaN : Number(cadenaEstandar);
+  return {
+    textoLimpio,
+    valorNumerico: Number.isFinite(valorNumerico) ? valorNumerico : NaN
+  };
 }
 
 /**
@@ -441,12 +733,23 @@ function generarDigitosAleatorios(digitos) {
  * @returns {{ esValido: boolean, datos: object | null }}
  */
 function validarFormularioTiempoReal() {
+  if (
+    !dom.selectPrefijo ||
+    !dom.inputCedula ||
+    !dom.selectOperadora ||
+    !dom.inputTelefono ||
+    !dom.selectBanco ||
+    !dom.inputMonto
+  ) {
+    return { esValido: false, datos: null };
+  }
+
   const prefijo = dom.selectPrefijo.value;
   const cedula = dom.inputCedula.value.trim();
   const operadora = dom.selectOperadora.value;
   const telefono = dom.inputTelefono.value.trim();
   const nombre = dom.inputNombre ? dom.inputNombre.value.trim().replace(/\s+/g, ' ').slice(0, 25) : '';
-  const valorBanco = dom.selectBanco.value;
+  const valorBanco = dom.selectBanco.value || '';
   const textoMonto = dom.inputMonto.value;
 
   const [codigoBanco, nombreBanco] = valorBanco.split('|');
@@ -457,30 +760,34 @@ function validarFormularioTiempoReal() {
   const telefonoValido = /^\d{7}$/.test(telefono);
   const bancoValido = Boolean(codigoBanco && BANCOS_SUDEBAN[codigoBanco] === nombreBanco);
 
-  const { valorNumerico: monto } = normalizarEntradaMonto(textoMonto);
-  const montoEscrito = textoMonto.trim().length > 0;
+  const { textoLimpio, valorNumerico: monto } = normalizarEntradaMonto(textoMonto);
+  const montoEscrito = textoLimpio.length > 0 || textoMonto.trim().length > 0;
   const montoFueraDeRango = montoEscrito && (!Number.isFinite(monto) || monto <= 0 || monto > LIMITE_MAXIMO_BS);
   const montoValido = montoEscrito && Number.isFinite(monto) && monto > 0 && monto <= LIMITE_MAXIMO_BS;
 
   // Mostrar u ocultar alerta roja de límite de seguridad en tiempo real
   if (montoFueraDeRango) {
     dom.inputMonto.classList.add('input-error');
-    dom.alertaMonto.classList.remove('oculto');
+    if (dom.alertaMonto) dom.alertaMonto.classList.remove('oculto');
   } else {
     dom.inputMonto.classList.remove('input-error');
-    dom.alertaMonto.classList.add('oculto');
+    if (dom.alertaMonto) dom.alertaMonto.classList.add('oculto');
   }
 
-  // Actualizar resumen en tiempo real: Comisión condicional | Total: Bs. [monto + comision]
+  // Actualizar resumen en tiempo real: Comisión condicional (0,00 para 0191) | Total: Bs. [monto + comision]
   const comision = obtenerComision(codigoBanco);
   const montoParaResumen = (Number.isFinite(monto) && monto > 0) ? monto : 0;
   if (dom.textoComisionResumen) {
     dom.textoComisionResumen.textContent = `Bs. ${formatearBs(comision)}`;
   }
-  dom.textoTotalResumen.textContent = `Bs. ${formatearBs(montoParaResumen + comision)}`;
+  if (dom.textoTotalResumen) {
+    dom.textoTotalResumen.textContent = `Bs. ${formatearBs(montoParaResumen + comision)}`;
+  }
 
   const formularioValido = prefijoValido && cedulaValida && operadoraValida && telefonoValido && bancoValido && montoValido;
-  dom.btnPagar.disabled = !formularioValido;
+  if (dom.btnPagar) {
+    dom.btnPagar.disabled = generandoComprobante || !formularioValido;
+  }
 
   if (!formularioValido) {
     return { esValido: false, datos: null };
@@ -604,6 +911,76 @@ function asegurarImagenPlantilla() {
 }
 
 /**
+ * Convierte una cadena DataURL base64 (image/png) en un objeto Blob binario.
+ *
+ * @param {string} dataUrl
+ * @returns {Blob}
+ */
+function convertirDataUrlABlob(dataUrl) {
+  if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:')) {
+    throw new Error('DataURL inválido al exportar el comprobante.');
+  }
+  const indiceComa = dataUrl.indexOf(',');
+  if (indiceComa === -1) {
+    throw new Error('Contenido DataURL incompleto.');
+  }
+  const cabecera = dataUrl.slice(0, indiceComa);
+  const coincidenciaMime = cabecera.match(/data:([^;]+)/);
+  const mime = coincidenciaMime ? coincidenciaMime[1] : 'image/png';
+  const binario = atob(dataUrl.slice(indiceComa + 1));
+  const longitud = binario.length;
+  const bytes = new Uint8Array(longitud);
+  for (let i = 0; i < longitud; i++) {
+    bytes[i] = binario.charCodeAt(i);
+  }
+  return new Blob([bytes], { type: mime });
+}
+
+/**
+ * Exporta un elemento <canvas> a Blob PNG con protección ante demora o retorno null
+ * en Safari iOS (con respaldo automático a canvas.toDataURL -> Blob).
+ *
+ * @param {HTMLCanvasElement} canvas
+ * @returns {Promise<Blob>}
+ */
+async function exportarCanvasAPngBlob(canvas) {
+  if (typeof canvas.toBlob === 'function') {
+    const blobNativo = await new Promise((resolve) => {
+      let resuelto = false;
+      const timerSeguridad = setTimeout(() => {
+        if (!resuelto) {
+          resuelto = true;
+          resolve(null);
+        }
+      }, 3500);
+
+      try {
+        canvas.toBlob((b) => {
+          if (!resuelto) {
+            resuelto = true;
+            clearTimeout(timerSeguridad);
+            resolve(b && b.size > 0 ? b : null);
+          }
+        }, 'image/png');
+      } catch (_) {
+        if (!resuelto) {
+          resuelto = true;
+          clearTimeout(timerSeguridad);
+          resolve(null);
+        }
+      }
+    });
+
+    if (blobNativo) {
+      return blobNativo;
+    }
+  }
+
+  const dataUrl = canvas.toDataURL('image/png');
+  return convertirDataUrlABlob(dataUrl);
+}
+
+/**
  * Genera el comprobante de Pago Móvil sobre un <canvas> oculto a resolución nativa
  * y lo exporta inmediatamente a una imagen PNG de máxima calidad.
  *
@@ -614,6 +991,11 @@ function asegurarImagenPlantilla() {
  */
 async function generarComprobante(datos) {
   // === CAPA 2 DE SEGURIDAD (Validación lógica estricta anti-manipulación) ===
+  if (!appDesbloqueada) {
+    console.error('Operación bloqueada: la aplicación requiere desbloqueo previo.');
+    return;
+  }
+
   if (!datos || typeof datos !== 'object') {
     console.error('Operación abortada: estructura de datos inválida.');
     return;
@@ -621,9 +1003,9 @@ async function generarComprobante(datos) {
 
   const monto = Number(datos.monto);
   if (!Number.isFinite(monto) || monto <= 0 || monto > LIMITE_MAXIMO_BS) {
-    dom.inputMonto.classList.add('input-error');
-    dom.alertaMonto.classList.remove('oculto');
-    dom.btnPagar.disabled = true;
+    if (dom.inputMonto) dom.inputMonto.classList.add('input-error');
+    if (dom.alertaMonto) dom.alertaMonto.classList.remove('oculto');
+    if (dom.btnPagar) dom.btnPagar.disabled = true;
     console.error('Operación bloqueada por seguridad: monto fuera del límite permitido (Bs. 3.000,00).');
     return;
   }
@@ -640,9 +1022,15 @@ async function generarComprobante(datos) {
     return;
   }
 
-  // Cargar plantilla base decodificada y validar fuente local Montserrat justo antes de pintar el Canvas
-  await cargarFuenteMontserrat();
-  const img = await asegurarImagenPlantilla();
+  if (!dom.comprobanteCanvas || !dom.comprobanteImg || !dom.vistaFormulario || !dom.vistaComprobante) {
+    throw new Error('Elementos del DOM requeridos para el comprobante no disponibles.');
+  }
+
+  // Cargar plantilla base decodificada y garantizar fuente local Montserrat antes de cualquier fillText
+  const [, img] = await Promise.all([
+    cargarFuenteMontserrat(),
+    asegurarImagenPlantilla()
+  ]);
   const srcW = img.naturalWidth;
   const srcH = img.naturalHeight;
 
@@ -656,6 +1044,9 @@ async function generarComprobante(datos) {
   canvas.height = outH;
 
   const ctx = canvas.getContext('2d', { alpha: false });
+  if (!ctx) {
+    throw new Error('No se pudo inicializar el contexto 2D del Canvas.');
+  }
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
 
@@ -737,18 +1128,11 @@ async function generarComprobante(datos) {
     }
   }
 
-  // 4. Exportar el canvas oculto inmediatamente a un Blob PNG de máxima calidad
-  const blob = await new Promise((resolve, reject) => {
-    canvas.toBlob((b) => {
-      if (b) resolve(b);
-      else reject(new Error('Error al exportar el comprobante a PNG.'));
-    }, 'image/png');
-  });
+  // 4. Exportar el canvas oculto a un Blob PNG con respaldo automático toDataURL -> Blob
+  const blob = await exportarCanvasAPngBlob(canvas);
 
   // Liberar URL anterior para evitar fugas de memoria en sesiones largas
-  if (estadoComprobante.objectUrl) {
-    URL.revokeObjectURL(estadoComprobante.objectUrl);
-  }
+  liberarComprobanteActual(false);
 
   const nuevoObjectUrl = URL.createObjectURL(blob);
   estadoComprobante.blob = blob;
@@ -756,10 +1140,12 @@ async function generarComprobante(datos) {
   estadoComprobante.referencia = referencia;
 
   // Sincronizar zona táctil transparente sobre el número de referencia y el ícono de copiar
-  dom.zonaCopiarRef.style.left = `${COORDS.copyHotspot.leftPct}%`;
-  dom.zonaCopiarRef.style.top = `${COORDS.copyHotspot.topPct}%`;
-  dom.zonaCopiarRef.style.width = `${COORDS.copyHotspot.widthPct}%`;
-  dom.zonaCopiarRef.style.height = `${COORDS.copyHotspot.heightPct}%`;
+  if (dom.zonaCopiarRef) {
+    dom.zonaCopiarRef.style.left = `${COORDS.copyHotspot.leftPct}%`;
+    dom.zonaCopiarRef.style.top = `${COORDS.copyHotspot.topPct}%`;
+    dom.zonaCopiarRef.style.width = `${COORDS.copyHotspot.widthPct}%`;
+    dom.zonaCopiarRef.style.height = `${COORDS.copyHotspot.heightPct}%`;
+  }
 
   // Mostrar imagen PNG nítida y cambiar a Pantalla 2
   dom.comprobanteImg.src = nuevoObjectUrl;
@@ -778,6 +1164,7 @@ async function generarComprobante(datos) {
  * @param {string} mensaje - Texto a mostrar.
  */
 function mostrarToast(mensaje) {
+  if (!dom.toast) return;
   dom.toast.textContent = mensaje;
   dom.toast.classList.add('visible');
 
@@ -785,12 +1172,16 @@ function mostrarToast(mensaje) {
     clearTimeout(estadoComprobante.toastTimer);
   }
   estadoComprobante.toastTimer = setTimeout(() => {
-    dom.toast.classList.remove('visible');
+    estadoComprobante.toastTimer = null;
+    if (dom.toast) {
+      dom.toast.classList.remove('visible');
+    }
   }, 2000);
 }
 
 /**
- * Copia la referencia actual al portapapeles con soporte moderno y respaldo clásico.
+ * Copia la referencia actual al portapapeles con soporte moderno y respaldo seguro
+ * para contextos restringidos o WebViews de iOS sin lanzar excepciones no capturadas.
  */
 async function copiarReferenciaAlPortapapeles() {
   const ref = estadoComprobante.referencia;
@@ -806,23 +1197,37 @@ async function copiarReferenciaAlPortapapeles() {
     // Continuar con respaldo clásico para contextos sin permiso directo de Clipboard API
   }
 
-  // Respaldo compatible con iOS WebView / entornos locales
+  if (!document.body) return;
+
   const areaTemp = document.createElement('textarea');
   areaTemp.value = ref;
   areaTemp.setAttribute('readonly', '');
+  areaTemp.setAttribute('aria-hidden', 'true');
   areaTemp.style.position = 'fixed';
+  areaTemp.style.top = '0';
+  areaTemp.style.left = '0';
+  areaTemp.style.width = '1px';
+  areaTemp.style.height = '1px';
+  areaTemp.style.fontSize = '16px'; // Evita auto-zoom de Safari iOS al enfocar temporalmente
   areaTemp.style.opacity = '0';
   areaTemp.style.pointerEvents = 'none';
   document.body.appendChild(areaTemp);
-  areaTemp.select();
-  areaTemp.setSelectionRange(0, ref.length);
 
+  let copiadoExitoso = false;
   try {
-    document.execCommand('copy');
-    mostrarToast('Referencia copiada');
+    areaTemp.focus({ preventScroll: true });
+    areaTemp.select();
+    areaTemp.setSelectionRange(0, ref.length);
+    copiadoExitoso = Boolean(document.execCommand('copy'));
+  } catch (_) {
+    copiadoExitoso = false;
   } finally {
-    document.body.removeChild(areaTemp);
+    if (areaTemp.parentNode) {
+      areaTemp.parentNode.removeChild(areaTemp);
+    }
   }
+
+  mostrarToast(copiadoExitoso ? 'Referencia copiada' : `Ref: ${ref}`);
 }
 
 /**
@@ -831,40 +1236,46 @@ async function copiarReferenciaAlPortapapeles() {
  *   2. En PC o navegadores sin soporte de archivos en Web Share: descarga directa con <a download>.
  */
 async function guardarImagenComprobante() {
+  if (compartiendoImagen) return;
   const { blob, objectUrl, referencia } = estadoComprobante;
   if (!blob || !objectUrl) return;
 
+  compartiendoImagen = true;
   const nombreArchivo = `comprobante-pagomovil-${referencia}.png`;
   let compartidoNativamente = false;
 
-  if (typeof File === 'function' && navigator.canShare && navigator.share) {
-    try {
-      const archivo = new File([blob], nombreArchivo, { type: 'image/png' });
-      if (navigator.canShare({ files: [archivo] })) {
-        compartidoNativamente = true;
-        await navigator.share({
-          files: [archivo]
-        });
-        return;
+  try {
+    if (typeof File === 'function' && typeof navigator.canShare === 'function' && typeof navigator.share === 'function') {
+      try {
+        const archivo = new File([blob], nombreArchivo, { type: 'image/png' });
+        if (navigator.canShare({ files: [archivo] })) {
+          compartidoNativamente = true;
+          await navigator.share({
+            files: [archivo]
+          });
+          return;
+        }
+      } catch (err) {
+        // Si el usuario cierra o cancela el menú nativo de iOS, salir limpiamente sin descargar
+        if (err && (err.name === 'AbortError' || err.name === 'InvalidStateError')) {
+          return;
+        }
+        // Si falló por otra razón técnica, caer al respaldo de descarga directa
+        compartidoNativamente = false;
       }
-    } catch (err) {
-      // Si el usuario cierra o cancela la hoja nativa de iOS, salir en silencio
-      if (err && err.name === 'AbortError') {
-        return;
-      }
-      // Si falló por otra razón técnica, caer al respaldo de descarga directa
-      compartidoNativamente = false;
     }
-  }
 
-  if (!compartidoNativamente) {
-    const enlace = document.createElement('a');
-    enlace.href = objectUrl;
-    enlace.download = nombreArchivo;
-    enlace.rel = 'noopener';
-    document.body.appendChild(enlace);
-    enlace.click();
-    document.body.removeChild(enlace);
+    if (!compartidoNativamente && document.body) {
+      const enlace = document.createElement('a');
+      enlace.href = objectUrl;
+      enlace.download = nombreArchivo;
+      enlace.rel = 'noopener';
+      document.body.appendChild(enlace);
+      enlace.click();
+      document.body.removeChild(enlace);
+    }
+  } finally {
+    compartiendoImagen = false;
   }
 }
 
@@ -873,71 +1284,235 @@ async function guardarImagenComprobante() {
  * -------------------------------------------------------------------------- */
 
 function inicializarEventos() {
-  // Sanitizar Cédula: exclusivamente dígitos (sin puntos ni letras), máx. 9
-  dom.inputCedula.addEventListener('input', () => {
-    const limpio = dom.inputCedula.value.replace(/\D+/g, '').slice(0, 9);
-    if (dom.inputCedula.value !== limpio) {
-      dom.inputCedula.value = limpio;
+  if (eventosInicializados) return;
+  eventosInicializados = true;
+
+  // --- Eventos de la pantalla de bloqueo con PIN (4946) ---
+  if (dom.pinTeclado) {
+    dom.pinTeclado.addEventListener('click', (evento) => {
+      if (appDesbloqueada) return;
+      const objetivo = evento.target instanceof Element ? evento.target : null;
+      if (!objetivo) return;
+
+      const btnDigito = objetivo.closest('[data-pin-digito]');
+      if (btnDigito) {
+        const digito = btnDigito.getAttribute('data-pin-digito');
+        if (digito !== null) {
+          ingresarDigitoPin(digito);
+        }
+        return;
+      }
+
+      if (objetivo.closest('#btn-pin-borrar')) {
+        borrarDigitoPin();
+      }
+    });
+  }
+
+  // Soporte simultáneo de teclado físico (0-9 y Backspace) para PC mientras está bloqueada
+  window.addEventListener('keydown', (evento) => {
+    if (appDesbloqueada) return;
+    if (evento.ctrlKey || evento.metaKey || evento.altKey) return;
+
+    if (/^[0-9]$/.test(evento.key)) {
+      evento.preventDefault();
+      ingresarDigitoPin(evento.key);
+    } else if (evento.key === 'Backspace' || evento.key === 'Delete') {
+      evento.preventDefault();
+      borrarDigitoPin();
     }
-    validarFormularioTiempoReal();
   });
+
+  // Protección contra bfcache de Safari en iOS: re-bloquea si la página vuelve restaurada
+  window.addEventListener('pageshow', (e) => {
+    if (e.persisted) bloquearApp();
+  });
+
+  // --- Eventos del formulario de Pago Móvil ---
+
+  // Sanitizar Cédula: exclusivamente dígitos (sin puntos ni letras), máx. 9
+  if (dom.inputCedula) {
+    dom.inputCedula.addEventListener('input', () => {
+      const limpio = dom.inputCedula.value.replace(/\D+/g, '').slice(0, 9);
+      if (dom.inputCedula.value !== limpio) {
+        dom.inputCedula.value = limpio;
+      }
+      validarFormularioTiempoReal();
+    });
+
+    // Evitar recorte prematuro por maxlength="9" al pegar formatos como "V-15.649.924"
+    dom.inputCedula.addEventListener('paste', (evento) => {
+      if (!evento.clipboardData) return;
+      evento.preventDefault();
+      const pegado = evento.clipboardData.getData('text') || '';
+      const inicio = typeof dom.inputCedula.selectionStart === 'number'
+        ? dom.inputCedula.selectionStart
+        : dom.inputCedula.value.length;
+      const fin = typeof dom.inputCedula.selectionEnd === 'number'
+        ? dom.inputCedula.selectionEnd
+        : dom.inputCedula.value.length;
+
+      if (inicio === 0 && dom.selectPrefijo) {
+        const coincidenciaPrefijo = pegado.match(/^\s*([VEJPG])[\s.-]*/i);
+        if (coincidenciaPrefijo) {
+          const prefijoDetectado = coincidenciaPrefijo[1].toUpperCase();
+          if (PREFIJOS_VALIDOS.includes(prefijoDetectado)) {
+            dom.selectPrefijo.value = prefijoDetectado;
+          }
+        }
+      }
+
+      const combinado =
+        dom.inputCedula.value.slice(0, inicio) +
+        pegado.replace(/\D+/g, '') +
+        dom.inputCedula.value.slice(fin);
+      dom.inputCedula.value = combinado.replace(/\D+/g, '').slice(0, 9);
+      validarFormularioTiempoReal();
+    });
+  }
 
   // Sanitizar Teléfono: exclusivamente dígitos, exactamente 7
-  dom.inputTelefono.addEventListener('input', () => {
-    const limpio = dom.inputTelefono.value.replace(/\D+/g, '').slice(0, 7);
-    if (dom.inputTelefono.value !== limpio) {
-      dom.inputTelefono.value = limpio;
-    }
-    validarFormularioTiempoReal();
-  });
+  if (dom.inputTelefono) {
+    dom.inputTelefono.addEventListener('input', () => {
+      const limpio = dom.inputTelefono.value.replace(/\D+/g, '').slice(0, 7);
+      if (dom.inputTelefono.value !== limpio) {
+        dom.inputTelefono.value = limpio;
+      }
+      validarFormularioTiempoReal();
+    });
 
-  // Sanitizar y validar Monto en tiempo real aceptando coma (,) o punto (.)
-  dom.inputMonto.addEventListener('input', () => {
-    const { textoLimpio } = normalizarEntradaMonto(dom.inputMonto.value);
-    if (dom.inputMonto.value !== textoLimpio) {
+    // Evitar recorte prematuro por maxlength="7" al pegar "0414-9457409" o "+58 414 9457409"
+    dom.inputTelefono.addEventListener('paste', (evento) => {
+      if (!evento.clipboardData) return;
+      evento.preventDefault();
+      const pegado = (evento.clipboardData.getData('text') || '').trim();
+      const soloDigitos = pegado.replace(/\D+/g, '');
+
+      // Detectar teléfono venezolano completo con código de país u operadora
+      const matchCompleto = soloDigitos.match(/^(?:58)?0?(412|414|424|416|426)(\d{7})$/);
+      if (matchCompleto) {
+        const op = `0${matchCompleto[1]}`;
+        if (dom.selectOperadora && OPERADORAS_VALIDAS.includes(op)) {
+          dom.selectOperadora.value = op;
+        }
+        dom.inputTelefono.value = matchCompleto[2];
+        validarFormularioTiempoReal();
+        return;
+      }
+
+      const inicio = typeof dom.inputTelefono.selectionStart === 'number'
+        ? dom.inputTelefono.selectionStart
+        : dom.inputTelefono.value.length;
+      const fin = typeof dom.inputTelefono.selectionEnd === 'number'
+        ? dom.inputTelefono.selectionEnd
+        : dom.inputTelefono.value.length;
+
+      const combinado =
+        dom.inputTelefono.value.slice(0, inicio) +
+        soloDigitos +
+        dom.inputTelefono.value.slice(fin);
+      dom.inputTelefono.value = combinado.replace(/\D+/g, '').slice(0, 7);
+      validarFormularioTiempoReal();
+    });
+  }
+
+  // Sanitizar y validar Monto en tiempo real (teclado y pegado desde portapapeles)
+  if (dom.inputMonto) {
+    dom.inputMonto.addEventListener('input', () => {
+      const { textoLimpio } = normalizarEntradaMonto(dom.inputMonto.value);
+      if (dom.inputMonto.value !== textoLimpio) {
+        dom.inputMonto.value = textoLimpio;
+      }
+      validarFormularioTiempoReal();
+    });
+
+    dom.inputMonto.addEventListener('paste', (evento) => {
+      if (!evento.clipboardData) return;
+      evento.preventDefault();
+      const textoPegado = evento.clipboardData.getData('text') || '';
+      const inicio = typeof dom.inputMonto.selectionStart === 'number'
+        ? dom.inputMonto.selectionStart
+        : dom.inputMonto.value.length;
+      const fin = typeof dom.inputMonto.selectionEnd === 'number'
+        ? dom.inputMonto.selectionEnd
+        : dom.inputMonto.value.length;
+
+      const textoSeleccionReemplazada =
+        dom.inputMonto.value.slice(0, inicio) +
+        textoPegado +
+        dom.inputMonto.value.slice(fin);
+
+      const { textoLimpio } = normalizarEntradaMonto(textoSeleccionReemplazada);
       dom.inputMonto.value = textoLimpio;
-    }
-    validarFormularioTiempoReal();
-  });
+      validarFormularioTiempoReal();
+    });
+  }
 
   // Revalidar ante cambios en nombre opcional y selectores
   if (dom.inputNombre) {
     dom.inputNombre.addEventListener('input', validarFormularioTiempoReal);
   }
-  dom.selectPrefijo.addEventListener('change', validarFormularioTiempoReal);
-  dom.selectOperadora.addEventListener('change', validarFormularioTiempoReal);
-  dom.selectBanco.addEventListener('change', validarFormularioTiempoReal);
+  if (dom.selectPrefijo) {
+    dom.selectPrefijo.addEventListener('change', validarFormularioTiempoReal);
+  }
+  if (dom.selectOperadora) {
+    dom.selectOperadora.addEventListener('change', validarFormularioTiempoReal);
+  }
+  if (dom.selectBanco) {
+    dom.selectBanco.addEventListener('change', validarFormularioTiempoReal);
+  }
 
-  // Envío del formulario -> Generar comprobante PNG
-  dom.formPago.addEventListener('submit', async (evento) => {
-    evento.preventDefault();
-    const { esValido, datos } = validarFormularioTiempoReal();
-    if (!esValido || !datos) return;
+  // Envío del formulario -> Generar comprobante PNG (protegido contra envíos dobles)
+  if (dom.formPago) {
+    dom.formPago.addEventListener('submit', async (evento) => {
+      evento.preventDefault();
+      if (!appDesbloqueada || generandoComprobante) return;
 
-    dom.btnPagar.disabled = true;
-    try {
-      await generarComprobante(datos);
-    } catch (error) {
-      console.error('Error al generar comprobante:', error);
-    } finally {
+      const { esValido, datos } = validarFormularioTiempoReal();
+      if (!esValido || !datos) return;
+
+      generandoComprobante = true;
+      if (dom.btnPagar) {
+        dom.btnPagar.disabled = true;
+        dom.btnPagar.setAttribute('aria-busy', 'true');
+      }
+
+      try {
+        await generarComprobante(datos);
+      } catch (error) {
+        console.error('Error al generar comprobante:', error);
+        mostrarToast('Error al generar comprobante');
+      } finally {
+        generandoComprobante = false;
+        if (dom.btnPagar) {
+          dom.btnPagar.removeAttribute('aria-busy');
+        }
+        validarFormularioTiempoReal();
+      }
+    });
+  }
+
+  // Volver al formulario para un nuevo pago liberando inmediatamente el Blob anterior
+  if (dom.btnNuevoPago) {
+    dom.btnNuevoPago.addEventListener('click', () => {
+      liberarComprobanteActual(true);
+      if (dom.vistaComprobante) dom.vistaComprobante.classList.add('oculto');
+      if (dom.vistaFormulario) dom.vistaFormulario.classList.remove('oculto');
+      if (dom.inputMonto) dom.inputMonto.value = '';
       validarFormularioTiempoReal();
-    }
-  });
-
-  // Volver al formulario para un nuevo pago
-  dom.btnNuevoPago.addEventListener('click', () => {
-    dom.vistaComprobante.classList.add('oculto');
-    dom.vistaFormulario.classList.remove('oculto');
-    dom.inputMonto.value = '';
-    validarFormularioTiempoReal();
-    window.scrollTo(0, 0);
-  });
+      window.scrollTo(0, 0);
+    });
+  }
 
   // Guardar / Compartir imagen PNG
-  dom.btnGuardarImg.addEventListener('click', guardarImagenComprobante);
+  if (dom.btnGuardarImg) {
+    dom.btnGuardarImg.addEventListener('click', guardarImagenComprobante);
+  }
 
   // Zona táctil transparente sobre referencia e ícono de copiar
-  dom.zonaCopiarRef.addEventListener('click', copiarReferenciaAlPortapapeles);
+  if (dom.zonaCopiarRef) {
+    dom.zonaCopiarRef.addEventListener('click', copiarReferenciaAlPortapapeles);
+  }
 }
 
 /**
@@ -969,6 +1544,8 @@ async function confirmarRecursosCriticosEnCache() {
  * @param {ServiceWorkerRegistration | null} [registro]
  */
 async function verificarYMarcarListoSinConexion(registro) {
+  if (!('serviceWorker' in navigator)) return;
+
   try {
     const reg = registro || (await navigator.serviceWorker.getRegistration('./'));
     const workerActivo = reg && reg.active && reg.active.state === 'activated';
@@ -983,8 +1560,8 @@ async function verificarYMarcarListoSinConexion(registro) {
     ]);
 
     if (recursosEnCache) {
-      dom.estadoOffline.classList.add('listo');
-      dom.textoOffline.textContent = 'Listo sin conexión';
+      if (dom.estadoOffline) dom.estadoOffline.classList.add('listo');
+      if (dom.textoOffline) dom.textoOffline.textContent = 'Listo sin conexión';
     }
   } catch (error) {
     console.warn('Verificación de recursos offline pendiente:', error);
@@ -992,12 +1569,13 @@ async function verificarYMarcarListoSinConexion(registro) {
 }
 
 /**
- * Solicita almacenamiento persistente, precarga en memoria comprobante-base.jpg
- * y Montserrat, y registra ./sw.js verificando el caché crítico completo.
+ * Solicita almacenamiento persistente, precarga silenciosamente en segundo plano
+ * comprobante-base.jpg y Montserrat (incluso mientras la pantalla está bloqueada),
+ * y registra ./sw.js verificando el caché crítico completo.
  */
 async function inicializarModoOfflinePermanente() {
   // 1. Solicitar persistencia del almacenamiento local para evitar purgas de caché en iOS
-  if (navigator.storage && navigator.storage.persist) {
+  if (navigator.storage && typeof navigator.storage.persist === 'function') {
     navigator.storage.persist().catch(() => {});
   }
 
@@ -1011,7 +1589,7 @@ async function inicializarModoOfflinePermanente() {
 
   if (!('serviceWorker' in navigator)) {
     await promesaPrecargaMemoria;
-    dom.textoOffline.textContent = 'Modo local';
+    if (dom.textoOffline) dom.textoOffline.textContent = 'Modo local';
     return;
   }
 
@@ -1027,8 +1605,10 @@ async function inicializarModoOfflinePermanente() {
       }
     }
 
+    const trabajadoresVigilados = new WeakSet();
     const vigilarInstalacion = (worker) => {
-      if (!worker) return;
+      if (!worker || trabajadoresVigilados.has(worker)) return;
+      trabajadoresVigilados.add(worker);
       worker.addEventListener('statechange', () => {
         if (worker.state === 'activated') {
           verificarYMarcarListoSinConexion(registro);
@@ -1039,24 +1619,28 @@ async function inicializarModoOfflinePermanente() {
     vigilarInstalacion(registro.installing);
     vigilarInstalacion(registro.waiting);
 
-    registro.addEventListener('updatefound', () => {
-      vigilarInstalacion(registro.installing);
-    });
+    if (!swListenersRegistrados) {
+      swListenersRegistrados = true;
+      registro.addEventListener('updatefound', () => {
+        vigilarInstalacion(registro.installing);
+      });
 
-    navigator.serviceWorker.addEventListener('controllerchange', () => {
-      verificarYMarcarListoSinConexion(registro);
-    });
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        verificarYMarcarListoSinConexion(registro);
+      });
+    }
 
     await promesaPrecargaMemoria;
     const registroListo = await navigator.serviceWorker.ready;
     await verificarYMarcarListoSinConexion(registroListo || registro);
   } catch (error) {
     console.warn('No se pudo inicializar el Service Worker:', error);
-    dom.textoOffline.textContent = 'Sin caché SW';
+    if (dom.textoOffline) dom.textoOffline.textContent = 'Sin caché SW';
   }
 }
 
-// Inicialización al cargar el documento
+// Inicialización estricta: bloqueo activo desde el arranque + precarga silenciosa en segundo plano
+bloquearApp();
 inicializarEventos();
 validarFormularioTiempoReal();
 inicializarModoOfflinePermanente();

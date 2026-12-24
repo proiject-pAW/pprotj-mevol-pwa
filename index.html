@@ -23,7 +23,88 @@
   <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
-  <main class="app-contenedor">
+  <!-- =========================================================
+       PANTALLA 0: BLOQUEO DE ACCESO INTERNO (100% OFFLINE / SIN FOUC)
+       ========================================================= -->
+  <section
+    id="pantalla-bloqueo"
+    class="pantalla-bloqueo"
+    aria-labelledby="titulo-bloqueo"
+  >
+    <div class="bloqueo-contenido">
+      <div class="bloqueo-cabecera">
+        <svg
+          class="bloqueo-icono"
+          width="22"
+          height="22"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <rect x="4" y="11" width="16" height="10" rx="2.5"></rect>
+          <path d="M8 11V7a4 4 0 0 1 8 0v4"></path>
+        </svg>
+        <h2 id="titulo-bloqueo" class="bloqueo-titulo">Acceso</h2>
+      </div>
+
+      <!-- 4 indicadores circulares que se rellenan al ingresar dígitos -->
+      <div
+        id="pin-indicadores"
+        class="pin-indicadores"
+        role="status"
+        aria-label="Indicador de código de acceso"
+      >
+        <span class="pin-punto" aria-hidden="true"></span>
+        <span class="pin-punto" aria-hidden="true"></span>
+        <span class="pin-punto" aria-hidden="true"></span>
+        <span class="pin-punto" aria-hidden="true"></span>
+      </div>
+
+      <!-- Teclado numérico táctil minimalista (evita salto del teclado virtual de iOS) -->
+      <div class="pin-teclado" role="group" aria-label="Teclado numérico de acceso">
+        <button type="button" class="pin-tecla" data-pin-digito="1">1</button>
+        <button type="button" class="pin-tecla" data-pin-digito="2">2</button>
+        <button type="button" class="pin-tecla" data-pin-digito="3">3</button>
+        <button type="button" class="pin-tecla" data-pin-digito="4">4</button>
+        <button type="button" class="pin-tecla" data-pin-digito="5">5</button>
+        <button type="button" class="pin-tecla" data-pin-digito="6">6</button>
+        <button type="button" class="pin-tecla" data-pin-digito="7">7</button>
+        <button type="button" class="pin-tecla" data-pin-digito="8">8</button>
+        <button type="button" class="pin-tecla" data-pin-digito="9">9</button>
+        <span class="pin-espacio" aria-hidden="true"></span>
+        <button type="button" class="pin-tecla" data-pin-digito="0">0</button>
+        <button
+          type="button"
+          id="btn-pin-borrar"
+          class="pin-tecla pin-tecla-accion"
+          aria-label="Borrar dígito"
+        >
+          <svg
+            width="24"
+            height="24"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M21 5H9l-6 7 6 7h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2Z"></path>
+            <line x1="17" y1="9" x2="12" y2="14"></line>
+            <line x1="12" y1="9" x2="17" y2="14"></line>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Contenedor principal oculto desde HTML/CSS inicial para cero FOUC -->
+  <main id="app-contenedor" class="app-contenedor oculto" hidden aria-hidden="true">
 
     <!-- =========================================================
          PANTALLA 1: FORMULARIO DE PAGO MÓVIL (MODO OSCURO)
@@ -227,12 +308,9 @@
   </div>
 
   <!-- Precarga forzada de glifos Montserrat (pesos 400 y 700) en WebKit / Safari iOS -->
-  <div
-    aria-hidden="true"
-    style="opacity: 0; position: absolute; top: 0; left: 0; pointer-events: none; user-select: none; -webkit-user-select: none; z-index: -1;"
-  >
-    <span style="font-family: &quot;Montserrat&quot;; font-weight: 400;">Bs. 0123456789,- Pago Móvil</span>
-    <span style="font-family: &quot;Montserrat&quot;; font-weight: 700;">Bs. 0123456789,- Pago Móvil</span>
+  <div class="precarga-fuentes" aria-hidden="true">
+    <span class="precarga-peso-400">Bs. 0123456789,- Pago Móvil</span>
+    <span class="precarga-peso-700">Bs. 0123456789,- Pago Móvil</span>
   </div>
 
   <script src="./app.js" defer></script>
